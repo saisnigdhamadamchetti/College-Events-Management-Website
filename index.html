@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>College Events Management — Modern UI</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Inter font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+
+  <!-- React + ReactDOM (UMD) -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+  <!-- Babel for JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    :root{
+      --glass-1: rgba(255,255,255,0.06);
+      --glass-2: rgba(255,255,255,0.08);
+      --card-glow: rgba(99,102,241,0.14);
+      --muted: #94a3b8;
+    }
+    html,body,#root{height:100%}
+    body{
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      background: radial-gradient(800px 400px at 10% 10%, rgba(99,102,241,0.08), transparent),
+                  radial-gradient(600px 300px at 90% 90%, rgba(16,185,129,0.06), transparent),
+                  linear-gradient(180deg, #0f172a 0%, #071033 100%);
+      color: #e6eef8;
+      margin:0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* animated soft shapes */
+    .bg-shape {
+      position:fixed;
+      inset:0;
+      pointer-events:none;
+      z-index:0;
+      background-image:
+        radial-gradient(400px 300px at 10% 20%, rgba(124,58,237,0.10), transparent),
+        radial-gradient(500px 360px at 85% 75%, rgba(6,182,212,0.06), transparent),
+        radial-gradient(350px 260px at 50% 45%, rgba(236,72,153,0.04), transparent);
+      animation: float 14s ease-in-out infinite;
+      filter: blur(28px) saturate(110%);
+      mix-blend-mode: screen;
+    }
+    @keyframes float { 0% { transform: translateY(0) } 50% { transform: translateY(-16px) } 100% { transform: translateY(0) } }
+
+    /* glass panels */
+    .glass {
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border: 1px solid rgba(255,255,255,0.06);
+      backdrop-filter: blur(8px) saturate(120%);
+      -webkit-backdrop-filter: blur(8px) saturate(120%);
+      border-radius: 14px;
+    }
+
+    .card-hover { transition: transform .18s ease, box-shadow .18s ease; }
+    .card-hover:hover { transform: translateY(-6px) scale(1.01); box-shadow: 0 10px 30px rgba(2,6,23,0.6); }
+
+    .soft-btn { transition: transform .12s ease, box-shadow .12s ease; }
+    .soft-btn:active { transform: translateY(1px); }
+
+    /* image thumb */
+    .thumb { width:140px; height:96px; border-radius:10px; object-fit:cover; box-shadow: 0 6px 18px rgba(2,6,23,0.6); border: 1px solid rgba(255,255,255,0.04); }
+
+    /* small pill */
+    .pill { padding:6px 10px; border-radius:999px; font-weight:600; font-size:0.78rem; }
+
+    /* responsive tweaks */
+    @media (max-width:768px){
+      .thumb { width:96px; height:72px; }
+    }
+
+    /* subtle entry animation */
+    .fade-in { animation: fadeIn .32s ease both; }
+    @keyframes fadeIn { from { opacity:0; transform: translateY(6px) } to { opacity:1; transform: translateY(0) } }
+  </style>
+</head>
+<body>
+  <div class="bg-shape" aria-hidden="true"></div>
+  <div id="root" class="relative z-10 min-h-screen"></div>
+
+  <script type="text/babel">
+  const { useState, useEffect, useRef } = React;
+
+  /* ---------- Config & Storage keys ---------- */
+  const ADMIN_EMAIL = "saisnigdhamadamchetti@gmail.com";
+  const LS_USERS = "users_v1";
+  const LS_USER = "user_v1";
+  const LS_EVENTS = "ce_events_v2_modern";
+
+  function readUsers(){ try { return JSON.parse(localStorage.getItem(LS_USERS) || "[]"); } catch { return []; } }
+  function writeUsers(u){ localStorage.setItem(LS_USERS, JSON.stringify(u)); }
+  function readSession(){ try { return JSON.parse(localStorage.getItem(LS_USER) || "null"); } catch { return null } }
+  function writeSession(s){ if(s) localStorage.setItem(LS_USER, JSON.stringify(s)); else localStorage.removeItem(LS_USER); }
+  function readEvents(){ try { return JSON.parse(localStorage.getItem(LS_EVENTS) || "[]"); } catch { return []; } }
+  function writeEvents(e){ localStorage.setItem(LS_EVENTS, JSON.stringify(e)); }
+
+  /* Seed admin if missing */
+  (function seedAdmin(){
+    const users = readUsers();
+    const found = users.find(u=>u.email === ADMIN_EMAIL);
+    if(!found){
+      users.push({ email: ADMIN_EMAIL, password: "admin123", name: "Admin", isAdmin: true });
+      writeUsers(users);
+    } else {
+      found.isAdmin = true;
+      writeUsers(users);
+    }
+  })();
+
+  /* mapping category -> image placeholder (Unsplash) */
+  const CATEGORY_IMAGES = {
+    Technical: "https://images.unsplash.com/photo-1531496863845-8f88f20c0f9b?q=80&w=1400&auto=format&fit=crop&ixlib=rb-4.0.3&s=4b7c2f1af9d9f7f8a6b9b90b2bd49a3a",
+    Cultural:  "https://images.unsplash.com/photo-1533777324565-a040eb52fac2?q=80&w=1400&auto=format&fit=crop&ixlib=rb-4.0.3&s=60f06ec9d8b4b1f6288b6a6f0f0d3b7e",
+    Sports:    "https://images.unsplash.com/photo-1521412644187-c49fa049e84d?q=80&w=1400&auto=format&fit=crop&ixlib=rb-4.0.3&s=de3b4c0ca3bb04f8d8baf9d3e47439f6",
+    Other:     "https://images.unsplash.com/photo-1504384308090-c894fdcc538d?q=80&w=1400&auto=format&fit=crop&ixlib=rb-4.0.3&s=07a82d5b6f6a9d1b1d3b7f6c6933b8b1"
+  };
+
+  /* ---------- App ---------- */
+  function App(){
+    const [stage, setStage] = useState("splash");
+    const [session, setSession] = useState(readSession());
+    const [dark, setDark] = useState(true);
+
+    useEffect(()=> {
+      const t = setTimeout(()=> {
+        setStage(session ? "dashboard" : "auth");
+      }, 1400);
+      return ()=>clearTimeout(t);
+    }, [session]);
+
+    function onLogin(u){ setSession(u); writeSession(u); setStage("dashboard"); }
+    function onLogout(){ setSession(null); writeSession(null); setStage("auth"); }
+
+    return (
+      <div className="min-h-screen p-6 md:p-10">
+        {stage === "splash" && <Splash onSkip={()=> setStage(session ? "dashboard" : "auth")} />}
+        {stage === "auth" && <Auth onLogin={onLogin} dark={dark} setDark={setDark} />}
+        {stage === "dashboard" && session && <Main user={session} onLogout={onLogout} />}
+      </div>
+    );
+  }
+
+  /* ---------- Splash ---------- */
+  function Splash({ onSkip }){
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="glass p-8 rounded-2xl max-w-2xl text-center fade-in">
+          <div className="inline-flex items-center justify-center w-20 h-20 rounded-xl bg-gradient-to-br from-indigo-600 to-teal-400 shadow-lg mb-4">
+            <svg className="w-12 h-12 text-white" viewBox="0 0 24 24" fill="none"><path d="M12 3v6" stroke="white" strokeWidth="1.6"/><path d="M12 15v6" stroke="white" strokeWidth="1.6"/></svg>
+          </div>
+          <h1 className="text-3xl font-extrabold mb-2" style={{color:"#f8fafc"}}>College Events Hub</h1>
+          <p className="text-slate-300 mb-4">Modern UI — plan, share and manage campus events with flair.</p>
+          <div className="flex justify-center gap-3">
+            <button onClick={onSkip} className="px-5 py-2 rounded-full text-white bg-gradient-to-r from-indigo-500 to-emerald-400 shadow-md soft-btn">Get started</button>
+            <button onClick={onSkip} className="px-5 py-2 rounded-full border border-white/10 text-white/90">Explore</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- Auth (Login / Signup / Mock Google) ---------- */
+  function Auth({ onLogin, dark, setDark }){
+    const [mode, setMode] = useState("login");
+
+    return (
+      <div className="max-w-5xl mx-auto grid md:grid-cols-2 gap-6 items-start">
+        <div className="glass p-6 rounded-2xl">
+          <div className="flex justify-between items-center mb-4">
+            <div>
+              <h2 className="text-2xl font-bold">Welcome back</h2>
+              <p className="text-sm text-slate-300">Sign in to manage your campus events</p>
+            </div>
+            <div>
+              <button onClick={()=> setDark(!dark)} className="px-3 py-1 rounded-full border text-sm">{dark ? "☀" : "🌙"}</button>
+            </div>
+          </div>
+
+          {mode === "login" && <LoginForm onLogin={onLogin} switchToSignup={()=>setMode("signup")} />}
+          {mode === "signup" && <SignupForm switchToLogin={()=>setMode("login")} />}
+        </div>
+
+        <div className="glass p-6 rounded-2xl">
+          <h3 className="text-lg font-semibold mb-2">Why this app?</h3>
+          <p className="text-sm text-slate-300 mb-4">A minimal demo for managing technical, cultural and sports events — designed for clarity and delight.</p>
+
+          <div className="grid gap-3">
+            <button onClick={()=>{
+              const email = prompt("Enter email for mock Google sign-in:");
+              if(!email) return;
+              const users = readUsers(); let u = users.find(x=>x.email===email);
+              if(!u){ u={email,password:"",name:email.split('@')[0],isAdmin: email===ADMIN_EMAIL}; users.push(u); writeUsers(users); }
+              writeSession(u); window.location.reload();
+            }} className="px-4 py-2 rounded bg-white text-black shadow-sm">Continue with Google (mock)</button>
+
+            <div className="p-3 rounded border border-white/6">
+              <div className="text-xs text-slate-300">Demo admin</div>
+              <div className="text-sm font-semibold">admin: <span className="text-emerald-200">{ADMIN_EMAIL}</span> — <span className="text-amber-200">admin123</span></div>
+            </div>
+
+            <div className="flex gap-2 mt-3">
+              <button onClick={()=> alert("This is a local demo — data is stored in your browser.") } className="px-4 py-2 rounded border">How it works</button>
+              <button onClick={()=> alert("Tip: Create an account, then add events from the dashboard.") } className="px-4 py-2 rounded border">Quick tips</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  function LoginForm({ onLogin, switchToSignup }){
+    const [email,setEmail] = useState("");
+    const [password,setPassword] = useState("");
+    function tryLogin(){
+      const users = readUsers();
+      const found = users.find(u=>u.email===email && (u.password === password || u.password === ""));
+      if(!found) return alert("Invalid credentials. If you forgot password try the reset (signup to create).");
+      onLogin(found);
+    }
+    return (
+      <div>
+        <h3 className="text-lg font-semibold mb-2">Sign in</h3>
+        <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="Email" className="w-full p-3 mb-3 border rounded glass text-black" />
+        <input value={password} onChange={e=>setPassword(e.target.value)} type="password" placeholder="Password" className="w-full p-3 mb-3 border rounded glass text-black" />
+        <div className="flex justify-between items-center mb-3">
+          <button onClick={()=> alert("Use 'Forgot' flow in signup or reset by editing localStorage.") } className="text-sm underline text-emerald-200">Forgot?</button>
+          <div className="flex gap-2">
+            <button onClick={tryLogin} className="px-4 py-2 bg-indigo-600 text-white rounded soft-btn">Login</button>
+          </div>
+        </div>
+        <p className="text-sm">No account? <span onClick={switchToSignup} className="text-emerald-200 underline cursor-pointer">Create one</span></p>
+      </div>
+    );
+  }
+
+  function SignupForm({ switchToLogin }){
+    const [name,setName] = useState("");
+    const [email,setEmail] = useState("");
+    const [password,setPassword] = useState("");
+    const [confirm,setConfirm] = useState("");
+
+    function create(){
+      if(!email || !password) return alert("Email and password required");
+      if(password !== confirm) return alert("Passwords do not match");
+      const users = readUsers();
+      if(users.find(u=>u.email===email)) return alert("User exists — login instead");
+      const newU = { email, password, name: name || email.split('@')[0], isAdmin: email===ADMIN_EMAIL };
+      users.push(newU); writeUsers(users);
+      alert("Signup success. Please login.");
+      switchToLogin();
+    }
+
+    return (
+      <div>
+        <h3 className="text-lg font-semibold mb-2">Create account</h3>
+        <input value={name} onChange={e=>setName(e.target.value)} placeholder="Full name (optional)" className="w-full p-3 mb-3 border rounded glass text-black" />
+        <input value={email} onChange={e=>setEmail(e.target.value)} placeholder="Email" className="w-full p-3 mb-3 border rounded glass text-black" />
+        <input value={password} onChange={e=>setPassword(e.target.value)} type="password" placeholder="Password" className="w-full p-3 mb-3 border rounded glass text-black" />
+        <input value={confirm} onChange={e=>setConfirm(e.target.value)} type="password" placeholder="Confirm password" className="w-full p-3 mb-3 border rounded glass text-black" />
+        <div className="flex justify-between items-center">
+          <button onClick={create} className="px-4 py-2 bg-emerald-500 text-white rounded soft-btn">Sign up</button>
+          <button onClick={switchToLogin} className="text-sm underline">Have an account?</button>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- Main app ---------- */
+  function Main({ user, onLogout }){
+    const [events, setEvents] = useState(readEvents());
+    const [view, setView] = useState("dashboard");
+    const [search, setSearch] = useState("");
+    const [filterCategory, setFilterCategory] = useState("All");
+    const [sortBy, setSortBy] = useState("Newest");
+    const [showForm, setShowForm] = useState(false);
+    const [form, setForm] = useState(emptyForm());
+    const [usersCache, setUsersCache] = useState(readUsers());
+
+    useEffect(()=> writeEvents(events), [events]);
+
+    function emptyForm(){
+      return { id:null, title:"", category:"Technical", date:"", time:"", location:"", description:"", capacity:50, attendees:0, favorite:false, priority:"Normal", pinned:false, imageUrl: "" };
+    }
+
+    function openCreate(){
+      setForm(emptyForm());
+      setShowForm(true);
+    }
+    function createOrUpdate(){
+      if(!form.title || !form.date) return alert("Title and date required");
+      if(!form.imageUrl) form.imageUrl = CATEGORY_IMAGES[form.category] || CATEGORY_IMAGES.Other;
+      if(form.id === null){
+        const ev = {...form, id: Date.now(), owner: user.email};
+        setEvents(prev => [...prev, ev]);
+      } else {
+        setEvents(prev => prev.map(e => e.id===form.id ? {...form} : e));
+      }
+      setShowForm(false);
+    }
+    function editEvent(ev){
+      setForm(ev);
+      setShowForm(true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    function deleteEvent(id){
+      if(!confirm("Delete event?")) return;
+      setEvents(prev => prev.filter(e => e.id !== id));
+    }
+    function rsvp(id){
+      setEvents(prev => prev.map(e => {
+        if(e.id === id && Number(e.attendees) < Number(e.capacity)) return {...e, attendees: Number(e.attendees) + 1};
+        return e;
+      }));
+    }
+    function toggleFavorite(id){ setEvents(prev => prev.map(e => e.id===id ? {...e, favorite: !e.favorite} : e)); }
+    function togglePin(id){ setEvents(prev => prev.map(e => e.id===id ? {...e, pinned: !e.pinned} : e)); }
+    function setPriority(id, level){ setEvents(prev => prev.map(e => e.id===id ? {...e, priority: level} : e)); }
+
+    function exportEvents(){ const blob = new Blob([JSON.stringify(events, null,2)], {type:"application/json"}); const url = URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download="events.json"; a.click(); }
+    function importEvents(e){
+      const file = e.target.files[0]; if(!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try { const data = JSON.parse(ev.target.result); if(!Array.isArray(data)) throw new Error("Invalid"); setEvents(data); alert("Imported"); } catch { alert("Invalid file"); }
+      };
+      reader.readAsText(file);
+    }
+    function clearAll(){ if(!confirm("Clear all events?")) return; setEvents([]); }
+
+    const isAdmin = !!(user.isAdmin || user.email === ADMIN_EMAIL || (usersCache.find(u=>u.email===user.email)?.isAdmin));
+
+    // filtering & sorting
+    let filtered = events.filter(ev => (filterCategory === "All" || ev.category === filterCategory) && (ev.title.toLowerCase().includes(search.toLowerCase()) || (ev.description || "").toLowerCase().includes(search.toLowerCase())));
+    filtered.sort((a,b) => { if(a.pinned && !b.pinned) return -1; if(!a.pinned && b.pinned) return 1; if(sortBy === "Newest") return b.id - a.id; if(sortBy === "Oldest") return a.id - b.id; if(sortBy === "A-Z") return a.title.localeCompare(b.title); return 0; });
+    const upcoming = [...events].sort((a,b)=> new Date(a.date) - new Date(b.date)).slice(0,5);
+
+    return (
+      <div className="max-w-6xl mx-auto fade-in">
+        <header className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 mb-6">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-400 flex items-center justify-center shadow-lg">
+              <svg className="w-10 h-10 text-white" viewBox="0 0 24 24" fill="none"><path d="M12 3v6" stroke="white" strokeWidth="1.6"/><path d="M12 15v6" stroke="white" strokeWidth="1.6"/></svg>
+            </div>
+            <div>
+              <h1 className="text-2xl font-extrabold">Events Dashboard</h1>
+              <p className="text-sm text-slate-300">Signed in as <strong>{user.name || user.email}</strong> {isAdmin && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">ADMIN</span>}</p>
+            </div>
+          </div>
+
+          <div className="flex gap-2 items-center">
+            <button onClick={()=> setView("dashboard")} className={"px-3 py-1 rounded "+(view==="dashboard"?"bg-white/6":"border")}>Dashboard</button>
+            <button onClick={()=> setView("profile")} className={"px-3 py-1 rounded "+(view==="profile"?"bg-white/6":"border")}>Profile</button>
+            {isAdmin && <button onClick={()=> setView("users")} className={"px-3 py-1 rounded "+(view==="users"?"bg-white/6":"border")}>Users</button>}
+            <button onClick={onLogout} className="px-3 py-1 rounded bg-red-600 text-white">Logout</button>
+          </div>
+        </header>
+
+        {view === "dashboard" && (
+          <>
+            <div className="flex flex-wrap gap-3 mb-4">
+              <button onClick={openCreate} className="px-4 py-2 bg-indigo-600 text-white rounded shadow soft-btn">+ Create Event</button>
+              <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search events..." className="px-3 py-2 border rounded glass text-black w-60" />
+              <select value={filterCategory} onChange={e=>setFilterCategory(e.target.value)} className="px-3 py-2 border rounded glass text-black">
+                <option>All</option><option>Technical</option><option>Cultural</option><option>Sports</option><option>Other</option>
+              </select>
+              <select value={sortBy} onChange={e=>setSortBy(e.target.value)} className="px-3 py-2 border rounded glass text-black">
+                <option>Newest</option><option>Oldest</option><option>A-Z</option>
+              </select>
+              <button onClick={exportEvents} className="px-3 py-2 border rounded glass">⬇ Export</button>
+              <label className="px-3 py-2 border rounded bg-white/6 cursor-pointer glass">
+                ⬆ Import<input type="file" hidden onChange={importEvents} />
+              </label>
+              <button onClick={clearAll} className="px-3 py-2 border rounded text-red-400 glass">🗑 Clear All</button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+              <StatCard title="Total events" value={events.length} />
+              <StatCard title="Total attendees" value={events.reduce((s,e)=>s+(Number(e.attendees)||0),0)} />
+              <StatCard title="Categories" value={[...new Set(events.map(e=>e.category))].length} />
+            </div>
+
+            <section>
+              <h2 className="text-lg font-semibold mb-3">Events</h2>
+              {filtered.length === 0 ? <div className="glass p-6 rounded-lg text-center text-slate-300">No events found. Create one — it's quick.</div> :
+                <div className="space-y-4">
+                  {filtered.map(ev => (
+                    <EventCard key={ev.id} ev={ev} currentUser={user} isAdmin={isAdmin}
+                      onEdit={()=> editEvent(ev)} onDelete={()=> { if(isAdmin) deleteEvent(ev.id); else deleteEvent(ev.id);} } onRsvp={()=> rsvp(ev.id)} onToggleFavorite={()=> toggleFavorite(ev.id)} onTogglePin={()=> togglePin(ev.id)} onSetPriority={(lvl)=> setPriority(ev.id, lvl)} />
+                  ))}
+                </div>
+              }
+            </section>
+
+            <section className="mt-8">
+              <h3 className="text-lg font-semibold mb-2">Upcoming (Next 5)</h3>
+              <div className="glass p-4 rounded-lg">
+                {upcoming.length === 0 ? <p className="text-slate-300">No upcoming events.</p> : upcoming.map(u=> <p key={u.id} className="text-sm text-slate-300">• {u.title} — {u.date}</p>)}
+              </div>
+            </section>
+
+            {showForm && <EventFormModal form={form} setForm={setForm} onClose={()=> setShowForm(false)} onSave={createOrUpdate} />}
+          </>
+        )}
+
+        {view === "profile" && <ProfileView user={user} onUpdate={(u)=>{ const us = readUsers(); const idx = us.findIndex(x=>x.email===u.email); if(idx>=0){ us[idx]=u; } else { us.push(u);} writeUsers(us); writeSession(u); alert("Saved"); }} />}
+
+        {view === "users" && isAdmin && <AdminUsers currentUser={user} users={readUsers()} onDeleteUser={(email)=>{ if(!confirm("Delete user and their events?")) return; let users = readUsers().filter(u=>u.email !== email); writeUsers(users); setEvents(prev => prev.filter(ev => ev.owner !== email)); alert("Deleted"); }} />}
+
+      </div>
+    )
+  }
+
+  /* ---------- Small components ---------- */
+  function StatCard({ title, value }){
+    return (
+      <div className="glass p-4 rounded-lg flex flex-col">
+        <div className="text-xs text-slate-300">{title}</div>
+        <div className="text-2xl font-bold">{value}</div>
+      </div>
+    )
+  }
+
+  function EventCard({ ev, onRsvp, onEdit, onDelete, onToggleFavorite, onTogglePin, onSetPriority }){
+    const capacity = Number(ev.capacity || 0), attendees = Number(ev.attendees || 0), pct = capacity>0 ? attendees/capacity : 0;
+    const isFull = capacity>0 && attendees >= capacity;
+    const nearFull = pct >= 0.8 && !isFull;
+    return (
+      <article className="glass p-4 rounded-xl flex flex-col md:flex-row justify-between gap-4 card-hover">
+        <div className="flex gap-4">
+          <img className="thumb" src={ev.imageUrl || CATEGORY_IMAGES[ev.category] || CATEGORY_IMAGES.Other} alt={ev.title} />
+          <div>
+            <h3 className="text-lg font-bold flex items-center gap-2">
+              {ev.title}
+              {ev.pinned && <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-amber-100 text-amber-800">PINNED</span>}
+              {ev.favorite && <span className="ml-1 text-amber-300">★</span>}
+            </h3>
+            <p className="text-sm text-slate-300">{ev.date} • {ev.time} — {ev.location}</p>
+            <p className="mt-2 text-slate-200">{ev.description}</p>
+            <div className="mt-3 text-sm">
+              <span className={`${isFull ? "text-red-400" : nearFull ? "text-orange-300" : "text-slate-200"} font-semibold`}>{attendees}/{capacity} attendees</span>
+              {isFull && <span className="ml-2 text-xs text-red-400">FULL</span>}
+              {nearFull && !isFull && <span className="ml-2 text-xs text-orange-300">Nearly full</span>}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-end gap-3">
+          <div className="flex flex-col gap-2">
+            <button onClick={onRsvp} disabled={isFull} className={`px-4 py-2 rounded text-white ${isFull ? "bg-gray-400 cursor-not-allowed" : "bg-green-500 hover:bg-green-600"}`}>RSVP</button>
+            <div className="flex gap-2">
+              <button onClick={onToggleFavorite} className="px-2 py-1 border rounded">Fav</button>
+              <button onClick={onTogglePin} className={`px-2 py-1 border rounded ${ev.pinned ? "bg-amber-100" : ""}`}>{ev.pinned ? "Unpin" : "Pin"}</button>
+            </div>
+          </div>
+
+          <div className="flex gap-2 items-end">
+            <div className="flex gap-2">
+              <button onClick={()=>onSetPriority("High")} className={`px-2 py-1 text-xs rounded ${ev.priority==="High" ? "bg-rose-100 text-rose-600" : "border"}`}>High</button>
+              <button onClick={()=>onSetPriority("Normal")} className={`px-2 py-1 text-xs rounded ${ev.priority==="Normal" ? "bg-slate-100 text-slate-800" : "border"}`}>Normal</button>
+              <button onClick={()=>onSetPriority("Low")} className={`px-2 py-1 text-xs rounded ${ev.priority==="Low" ? "bg-emerald-100 text-emerald-700" : "border"}`}>Low</button>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={onEdit} className="px-3 py-1 border rounded">Edit</button>
+              <button onClick={onDelete} className="px-3 py-1 border text-red-400 rounded">Delete</button>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
+
+  /* ---------- Event Form Modal (with image upload) ---------- */
+  function EventFormModal({ form, setForm, onClose, onSave }){
+    const fileRef = useRef(null);
+
+    function handleFile(e){
+      const file = e.target.files[0]; if(!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        setForm(prev => ({ ...prev, imageUrl: ev.target.result }));
+      };
+      reader.readAsDataURL(file);
+    }
+
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="absolute inset-0 bg-black/50" onClick={onClose}></div>
+        <div className="relative w-full max-w-2xl glass p-6 rounded-xl shadow-xl fade-in">
+          <div className="flex justify-between items-center mb-3">
+            <h4 className="text-lg font-semibold">{form.id ? "Edit event" : "Create event"}</h4>
+            <div className="flex gap-2 items-center">
+              <button onClick={()=> setForm({...form, imageUrl: CATEGORY_IMAGES[form.category]})} className="text-sm underline">Use category image</button>
+              <button onClick={onClose} className="px-3 py-1 border rounded">Close</button>
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-3">
+            <input value={form.title} onChange={e=>setForm({...form, title: e.target.value})} placeholder="Title" className="p-3 border rounded glass text-black" />
+            <select value={form.category} onChange={e=>setForm({...form, category: e.target.value})} className="p-3 border rounded glass text-black">
+              <option>Technical</option><option>Cultural</option><option>Sports</option><option>Other</option>
+            </select>
+            <input type="date" value={form.date} onChange={e=>setForm({...form, date: e.target.value})} className="p-3 border rounded glass text-black" />
+            <input type="time" value={form.time} onChange={e=>setForm({...form, time: e.target.value})} className="p-3 border rounded glass text-black" />
+            <input value={form.location} onChange={e=>setForm({...form, location: e.target.value})} placeholder="Location" className="p-3 border rounded glass text-black" />
+            <input type="number" value={form.capacity} onChange={e=>setForm({...form, capacity: Number(e.target.value)})} className="p-3 border rounded glass text-black" />
+            <textarea value={form.description} onChange={e=>setForm({...form, description: e.target.value})} placeholder="Description" rows="3" className="p-3 border rounded glass text-black md:col-span-2"></textarea>
+
+            <div className="flex items-center gap-3 md:col-span-2">
+              <div className="flex gap-3 items-center">
+                <input ref={fileRef} type="file" accept="image/*" onChange={handleFile} className="hidden" />
+                <button onClick={()=> fileRef.current && fileRef.current.click()} className="px-3 py-2 rounded border">Upload image</button>
+                <button onClick={()=> setForm({...form, imageUrl: CATEGORY_IMAGES[form.category]})} className="px-3 py-2 rounded border">Use category image</button>
+              </div>
+              <div className="ml-auto flex gap-2 items-center">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={form.pinned} onChange={e=>setForm({...form, pinned: e.target.checked})} /> Pin</label>
+                <label className="flex items-center gap-2">
+                  Priority
+                  <select value={form.priority} onChange={e=>setForm({...form, priority: e.target.value})} className="ml-2 p-1 border rounded text-black">
+                    <option>High</option><option>Normal</option><option>Low</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            {form.imageUrl && <div className="md:col-span-2">
+              <div className="flex items-center gap-4">
+                <img src={form.imageUrl} alt="preview" style={{width:140, height:96, objectFit:"cover"}} className="rounded" />
+                <div>
+                  <div className="text-sm">Preview</div>
+                  <div className="text-xs text-slate-300">This image will be saved with the event (data URL if uploaded).</div>
+                </div>
+              </div>
+            </div>}
+
+          </div>
+
+          <div className="flex justify-end gap-2 mt-4">
+            <button onClick={onClose} className="px-4 py-2 border rounded">Cancel</button>
+            <button onClick={onSave} className="px-4 py-2 bg-indigo-600 text-white rounded">Save event</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- Profile & Admin ---------- */
+  function ProfileView({ user, onUpdate }){
+    const [name, setName] = useState(user.name || "");
+    const [password, setPassword] = useState(user.password || "");
+    function save(){
+      const users = readUsers(); const idx = users.findIndex(u=>u.email===user.email);
+      if(idx>=0){ users[idx].name = name; users[idx].password = password; writeUsers(users); onUpdate(users[idx]); alert("Saved"); } else { alert("User not found") }
+    }
+    return (
+      <div className="glass p-6 rounded-lg">
+        <h3 className="text-lg font-semibold mb-3">Profile</h3>
+        <div className="grid gap-3 max-w-md">
+          <input value={user.email} disabled className="p-2 border rounded glass text-black" />
+          <input value={name} onChange={e=>setName(e.target.value)} placeholder="Full name" className="p-2 border rounded glass text-black" />
+          <input value={password} onChange={e=>setPassword(e.target.value)} placeholder="Password" className="p-2 border rounded glass text-black" />
+          <div className="flex gap-2">
+            <button onClick={save} className="px-4 py-2 bg-indigo-600 text-white rounded">Save</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  function AdminUsers({ currentUser, users, onDeleteUser }){
+    return (
+      <div className="glass p-6 rounded-lg">
+        <h3 className="text-lg font-semibold mb-3">All Users</h3>
+        <div className="space-y-2">
+          {users.map(u => (
+            <div key={u.email} className="flex items-center justify-between p-3 border rounded">
+              <div>
+                <div className="font-semibold">{u.name || u.email}</div>
+                <div className="text-xs text-slate-300">{u.email} {u.isAdmin && <span className="ml-2 px-2 rounded bg-amber-100 text-amber-800 text-xs">ADMIN</span>}</div>
+              </div>
+              <div className="flex gap-2">
+                {u.email !== currentUser.email && <button onClick={()=> onDeleteUser(u.email)} className="px-3 py-1 border text-red-400 rounded">Delete</button>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- bootstrap ---------- */
+  ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+
+  </script>
+</body>
+</html>
